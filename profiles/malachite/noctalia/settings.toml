@@ -434,32 +434,38 @@ wallpaper_scheme = "m3-tonal-spot"
     community_ids = [
         "codex",
         "opencode",
+        "chromium-based",
         "zen-browser",
         "gimp",
         "inkscape",
         "libreoffice",
         "neovim",
+        "obsidian",
         "zed",
         "fuzzel",
         "fastfetch",
         "papirus-icons",
         "bat",
+        "eza",
         "fzf",
         "konsole",
-        "starship"
+        "lazygit",
+        "starship",
+        "tmux",
+        "yazi"
     ]
 
 [wallpaper]
 directory = "/home/rev/Pictures/Wallpapers/malachite"
 
     [wallpaper.default]
-    path = "/home/rev/Pictures/Wallpapers/malachite/malachite.jpg"
+    path = "/home/rev/Pictures/Wallpapers/malachite/blue-neon.jpg"
 
     [wallpaper.last]
-    path = "/home/rev/Pictures/Wallpapers/malachite/malachite.jpg"
+    path = "/home/rev/Pictures/Wallpapers/malachite/blue-neon.jpg"
 
     [wallpaper.monitors.eDP-1]
-    path = "/home/rev/Pictures/Wallpapers/malachite/malachite.jpg"
+    path = "/home/rev/Pictures/Wallpapers/malachite/blue-neon.jpg"
 
 [widget.active_window]
 enabled = false

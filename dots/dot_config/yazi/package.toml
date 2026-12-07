@@ -1,0 +1,32 @@
+[[plugin.deps]]
+use = "yazi-rs/plugins:full-border"
+rev = "97fc4fe"
+hash = "17ebde15c4349f90aedbc45984b98db2"
+
+[[plugin.deps]]
+use = "imsi32/yatline"
+rev = "dc44b73"
+hash = "fa488655544e367e5439a9748d28519e"
+
+[[plugin.deps]]
+use = "yazi-rs/plugins:git"
+rev = "97fc4fe"
+hash = "347cc6b190eb0c2fd60513cc7ae37412"
+
+[[plugin.deps]]
+use = "yazi-rs/plugins:toggle-pane"
+rev = "97fc4fe"
+hash = "5b2fbef7d1513ce38ff72623a071a5e"
+
+[[plugin.deps]]
+use = "boydaihungst/mediainfo"
+rev = "f6e4760"
+hash = "45f41d67cf4a0b0943c590a9dfd67b85"
+
+[[plugin.deps]]
+use = "lpnh/fr"
+rev = "aa88cd4"
+hash = "8b0e87c3176e0d44f79a8656f79f0fa"
+
+[flavor]
+deps = []

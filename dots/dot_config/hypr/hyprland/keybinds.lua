@@ -420,8 +420,8 @@ local bindings = {
     {
         id = "nextWindowInGroup",
         key = "ALT + Tab",
-        description = "Focus Next Window in Group",
-        build_action = function() return hl.dsp.window.cycle_next() end,
+        description = "Focus and Raise Next Window",
+        build_action = function() return fn.cycle_window(false) end,
         options = {
             repeating = true,
         },
@@ -429,8 +429,8 @@ local bindings = {
     {
         id = "previousWindowInGroup",
         key = "SHIFT + ALT + Tab",
-        description = "Focus Previous Window in Group",
-        build_action = function() return hl.dsp.window.cycle_next({ next = false }) end,
+        description = "Focus and Raise Previous Window",
+        build_action = function() return fn.cycle_window(true) end,
         options = {
             repeating = true,
         },

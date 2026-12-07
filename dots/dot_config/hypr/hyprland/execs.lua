@@ -20,3 +20,22 @@ hl.on("hyprland.start", function()
         hl.exec_cmd("kdeconnect-indicator")
     end
 end)
+
+-- Raise on every focus change, including keyboard navigation and app activation.
+-- Native stacking keeps floating windows above tiled windows; raising does not
+-- change a window's layout, floating state, or fullscreen mode.
+-- alter_zorder simulates pointer movement, which can emit another focus event.
+local raising = false
+hl.on("window.active", function(win)
+    if raising or vars.raiseOnFocus ~= true then return end
+    if not (win and win.mapped and not win.hidden and win.accepts_input) then return end
+    local active = hl.get_active_window()
+    if not (active and active.address == win.address) then return end
+
+    raising = true
+    local ok, err = pcall(function()
+        hl.dispatch(hl.dsp.window.alter_zorder({ window = win, mode = "top" }))
+    end)
+    raising = false
+    if not ok then print("[Hyprland config] raiseOnFocus: " .. tostring(err)) end
+end)

@@ -394,6 +394,34 @@ local function cycle_workspace_layout(layouts)
     end)
 end
 
+-- Keep cycling independent of the stacking changes made by raise-on-focus.
+local function cycle_window(backwards)
+    return boot.safe_call(function()
+        local current = hl.get_active_window()
+        local workspace = current and current.workspace
+            or hl.get_active_special_workspace() or hl.get_active_workspace()
+        -- Preserve native fullscreen cycling, including its focus-policy exceptions.
+        if workspace and workspace.has_fullscreen then
+            hl.dispatch(hl.dsp.window.cycle_next({ next = not backwards }))
+            return
+        end
+        local cycle = require("hyprland.lib.window_cycle")
+        local windows = hl.get_windows()
+        local candidate = current
+        for _ = 1, #cycle.candidates(windows, workspace) do
+            candidate = cycle.next_window(windows, candidate, workspace, backwards)
+            if not candidate then return end
+            hl.dispatch(hl.dsp.focus({ window = addr(candidate) }))
+            local focused = hl.get_active_window()
+            if focused and focused.address == candidate.address then
+                hl.dispatch(hl.dsp.window.alter_zorder({ window = addr(focused), mode = "top" }))
+                return
+            end
+            -- Native focus can reject no-focus windows or modal-blocked parents.
+        end
+    end, "cycleWindow")
+end
+
 local cycle_all_layouts = cycle_workspace_layout({ "scrolling", "dwindle", "master", "monocle" })
 local toggle_scroll_layout = cycle_workspace_layout({ "scrolling", "dwindle" })
 
@@ -411,6 +439,7 @@ return {
     place_window             = place_window,
     restore_window_placement = restore_window_placement,
     toggle_floating          = toggle_floating,
+    cycle_window             = cycle_window,
     cycle_all_layouts        = cycle_all_layouts,
     toggle_scroll_layout     = toggle_scroll_layout,
     set_scroll_direction     = set_scroll_direction,

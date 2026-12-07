@@ -84,6 +84,9 @@ return {
     gestureFingersMore       = 4,
     gestureFingersFullscreen = 3,
 
+    -- Raise the focused window within Hyprland's native stacking layers.
+    raiseOnFocus             = true,
+
     -- Blur
     blurEnabled              = true,
     blurSpecialWs            = false,

@@ -59,6 +59,15 @@ return {
         description = "Close Active Window",
     },
 
+    {
+        id = "toggleThemeMode",
+        key = "SUPER + ALT + L",
+        description = "Toggle Noctalia Light / Dark Mode",
+        build_action = function()
+            return fn.noctalia("theme-mode-toggle")
+        end,
+    },
+
     -- Change only a core shortcut (inherits its behavior):
     -- { id = "terminal", key = "SUPER + ALT + Return" },
     -- Disable a core binding:

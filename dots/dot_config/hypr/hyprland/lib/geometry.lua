@@ -162,8 +162,9 @@ function M.rule_effects(spec)
         effects.size = { math.max(1, math.floor(spec.w)), math.max(1, math.floor(spec.h)) }
     end
     if spec.x ~= nil then
+        -- Exec rules already override ordinary window rules. In Hyprland 0.57,
+        -- applying center (even false) clears move, so emit only one of them.
         effects.move = { spec.x, spec.y } -- native rule coordinates are monitor-local
-        effects.center = false
     else
         effects.center = spec.center ~= false
     end

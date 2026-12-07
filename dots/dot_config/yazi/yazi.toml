@@ -1,0 +1,40 @@
+# Fetch Git status for files and directories.
+[[plugin.prepend_fetchers]]
+url = "*"
+run = "git"
+group = "git"
+
+[[plugin.prepend_fetchers]]
+url = "*/"
+run = "git"
+group = "git"
+
+# Media details and an xxd fallback for unknown binary files.
+
+[[plugin.prepend_previewers]]
+mime = "{audio,video,image}/*"
+run = "mediainfo"
+
+[[plugin.prepend_previewers]]
+mime = "application/{subrip,postscript,illustrator,dvb.ait,vnd.adobe.illustrator,eps}"
+run = "mediainfo"
+
+[[plugin.prepend_previewers]]
+url = "*.{srt,ai,eps,ait}"
+run = "mediainfo"
+
+[[plugin.prepend_preloaders]]
+mime = "{audio,video,image}/*"
+run = "mediainfo"
+
+[[plugin.prepend_preloaders]]
+mime = "application/{subrip,postscript,illustrator,dvb.ait,vnd.adobe.illustrator,eps}"
+run = "mediainfo"
+
+[[plugin.prepend_preloaders]]
+url = "*.{srt,ai,eps,ait}"
+run = "mediainfo"
+
+[[plugin.append_previewers]]
+url = "*"
+run = "xxd"

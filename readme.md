@@ -167,7 +167,7 @@ The entry point is `~/.config/hypr/hyprland.lua`. Shared settings load first, or
 - Ctrl + Super + digit selects a group while preserving the slot.
 - Special workspaces hold scratch space, communication apps, and the system monitor.
 - Super + Z enters placement mode for halves, quarters, centering, fill, and restore.
-- Ctrl + Tab / Ctrl + Shift + Tab cycle grouped windows. Alt + Tab uses general window cycling.
+- Ctrl + Tab / Ctrl + Shift + Tab cycle grouped windows. Alt + Tab / Shift + Alt + Tab cycle and raise windows on the current workspace in a stable order, including inactive monocle tiles. Floating windows retain their layer above tiled windows.
 
 ### Customize
 

@@ -10,6 +10,7 @@
 -- Terminal-wrapped apps share the actual terminal's window classes for runtime matching.
 
 return {
+    -- raiseOnFocus = false, -- disable automatic raising on focus changes
     windowOpacity = 0.85,
     blurSize = 6,
 
