@@ -9,6 +9,8 @@ hl.config({
         disable_hyprland_logo        = true,
         force_default_wallpaper      = 0,
 
+        -- Global: hide any special workspace once its last window leaves.
+        close_special_on_empty       = true,
         on_focus_under_fullscreen    = 2,
         allow_session_lock_restore   = true,
         middle_click_paste           = false,

@@ -43,6 +43,7 @@ ROLLBACK_ARMED=0
 SNAPSHOT_DIR=""
 EXPECTED_PALETTE=""
 STAMP=""
+CAPTURE_LIST=""
 
 log() { printf '[%s] %s\n' "$PROGRAM" "$*"; }
 warn() { printf '[%s] warning: %s\n' "$PROGRAM" "$*" >&2; }
@@ -172,6 +173,7 @@ rollback() {
     fi
     [[ -z "$STAMP" ]] || rm -f -- "$STAMP"
     [[ -z "$EXPECTED_PALETTE" ]] || rm -f -- "$EXPECTED_PALETTE"
+    [[ -z "$CAPTURE_LIST" ]] || rm -f -- "$CAPTURE_LIST"
     return "$status"
 }
 trap rollback EXIT
@@ -221,7 +223,7 @@ apply_profile() {
     ts="$(date +%Y%m%d-%H%M%S)"
     mkdir -p -- "$BACKUP_DIR"
     SNAPSHOT_DIR="$(mktemp -d "$BACKUP_DIR/switch-${ts}-XXXXXX")"
-    python3 "$THEME_HELPER" snapshot "$SNAPSHOT_DIR"
+    python3 "$THEME_HELPER" snapshot "$SNAPSHOT_DIR" "$profile_dir/noctalia/settings.toml"
     ROLLBACK_ARMED=1
 
     # 2. Copy the profile files into place.
@@ -264,9 +266,27 @@ apply_profile() {
         fi
     fi
 
+    # Resolve the active template outputs, including hook-edited configuration files.
+    # Discovery failure is a capture warning; never import a partial file list.
+    CAPTURE_LIST="$(mktemp)"
+    if python3 "$THEME_HELPER" capture >"$CAPTURE_LIST"; then
+        local -a generated=()
+        mapfile -d '' -t generated <"$CAPTURE_LIST"
+        candidates+=("${generated[@]}")
+    else
+        warn 'Could not discover template outputs; skipping source capture.'
+        candidates=()
+    fi
+    rm -f -- "$CAPTURE_LIST"
+    CAPTURE_LIST=""
+
     # Import the final active configuration into chezmoi.
+    local -A captured_paths=()
     for f in "${candidates[@]}"; do
-        if [[ -e "$f" ]]; then capture+=("$f"); fi
+        if [[ -e "$f" && -z "${captured_paths[$f]+present}" ]]; then
+            capture+=("$f")
+            captured_paths[$f]=1
+        fi
     done
     if ((${#capture[@]})); then
         chezmoi --source "$CHEZMOI_SOURCE" add -- "${capture[@]}" ||

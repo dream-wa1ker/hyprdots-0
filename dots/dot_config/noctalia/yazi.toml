@@ -1,0 +1,3 @@
+[theme.templates.user.yazi_git]
+input_path = "/home/rev/.config/noctalia/yazi/theme.toml"
+output_path = "/home/rev/.config/yazi/theme.toml"

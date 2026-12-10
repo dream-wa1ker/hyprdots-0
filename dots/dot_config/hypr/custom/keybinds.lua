@@ -23,11 +23,16 @@
 -- Workspace prefix IDs affect all ten generated children; a disabled family stays disabled.
 -- Placement Escape/catchall exits are protected against custom overrides.
 -- Invalid overrides fall back to their core binding; one bad entry does not stop others.
+-- Collisions account for modifier aliases, activation phase, submaps, and device-name
+-- include/exclude lists. Press/release, click/drag, and separate device names can coexist.
+-- Prefer IDs for overrides: anonymous records replace only an exact binding context.
+-- Layout-dependent keycode/keysym aliases and overlapping device tags are not resolved.
 -- Save this file to reload. Inspect errors with hyprctl configerrors / hyprctl rollinglog.
 -- Core defaults: hyprland/keybinds.lua. Do not call hl.bind directly here.
 
 local fn   = require("hyprland.functions")
 local apps = require("hyprland.lib.apps")
+local special = require("hyprland.lib.special_workspace")
 
 return {
     -- Active ---------------------------------------------------------------------
@@ -67,6 +72,24 @@ return {
             return fn.noctalia("theme-mode-toggle")
         end,
     },
+
+    {
+        id = "musicWorkspace",
+        key = "SUPER + M",
+        description = "Show / Hide Music Workspace",
+        action = function() special.toggle("music") end,
+    },
+    {
+        id = "launchSpotify",
+        key = "SUPER + CTRL + M",
+        description = "Launch Spotify in Music Workspace",
+        action = function()
+            hl.dispatch(apps.launch("spotify"))
+            special.show("music") -- also reveal an already-running Spotify instance
+        end,
+    },
+
+    { id = "mediaPanel", key = "SUPER + ALT + M" },
 
     -- Change only a core shortcut (inherits its behavior):
     -- { id = "terminal", key = "SUPER + ALT + Return" },

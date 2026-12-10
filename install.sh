@@ -1,347 +1,207 @@
 #!/usr/bin/env bash
-# hyprdots installer for Arch Linux and Arch-based systems.
-# Run as your normal user (not root) from the clone at ~/.dotfiles. Safe to re-run.
+# Arch desktop deployment. Run from ~/.dotfiles as a normal user.
 set -Eeuo pipefail
-
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 SOURCE_ROOT="$ROOT/dots"
-PROFILES_DIR="$ROOT/profiles"
-PACMAN_MANIFEST="$ROOT/packages/arch-desktop.txt"
-AUR_MANIFEST="$ROOT/packages/aur-optional.txt"
-STATE_DIR="$HOME/.local/state/hyprdots"
-
-# The repository was authored under this home directory. Every occurrence in the
-# tracked configuration is rewritten to the installing user's $HOME (rewrite_home).
-OLD_HOME="/home/rev"
-# First Hyprland release that reads hyprland.lua.
-MIN_HYPRLAND="0.55.0"
-
-# Needed by the config but not in the manifest (Neovim parsers, C tooling).
-EXTRA_PKGS=(base-devel tree-sitter-cli clang)
-BOOTSTRAP_PKGS=(git chezmoi)
-
-WITH_AUR=0
-ASSUME_YES=0
-SKIP_SERVICES=0
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/hyprdots"
+SUPPORT="$ROOT/scripts/install-support.py"
+MIN_HYPRLAND=0.57.2
+MIN_NOCTALIA=5.7.0
+MIN_YAZI=26.9.1
+ASSUME_YES=0 WITH_AUR=0 SKIP_SERVICES=0 CHECK_ONLY=0 TTY_AUTOSTART=0
+PROFILE='' STAGE='' BACKUP='' ARMED=0
 WARNINGS=()
-
 usage() {
-    cat <<'USAGE'
-Usage: ./install.sh [--with-aur] [--yes] [--no-services]
-
-  --with-aur     Also install packages from packages/aur-optional.txt using an
-                 already-installed yay or paru (no AUR helper is installed for you).
-  --yes          Answer "yes" to every prompt (non-interactive). The chezmoi diff
-                 is still printed before dotfiles are applied.
-  --no-services  Do not offer to enable NetworkManager/Bluetooth/power-profiles.
-
-Steps: sanity checks -> full upgrade + packages -> Hyprland version gate -> user
-directories -> services -> home-path rewrite -> backup + chezmoi diff/apply ->
-fish login shell -> validation.
-The repository must live at ~/.dotfiles.
-USAGE
+    cat <<'EOF'
+Usage: bash install.sh [--check] [--profile NAME] [--with-aur] [--yes]
+                       [--no-services] [--tty-autostart]
+  --check          Read-only repository/dependency/version checks; no installation.
+  --profile NAME   Use this saved profile; default: profiles/.current.
+  --with-aur       Install the optional manifest using an existing yay/paru.
+  --yes            Accept installer and package-manager prompts.
+  --no-services    Skip all system and user service changes.
+  --tty-autostart  Opt in to starting Hyprland on a local Fish login on tty1.
+The installer performs a full Arch upgrade. Config/source changes are staged,
+backed up, and restored if deployment fails. Package upgrades are not rolled back.
+EOF
 }
-
-for arg in "$@"; do
-    case "$arg" in
-    --with-aur) WITH_AUR=1 ;;
-    --yes | -y) ASSUME_YES=1 ;;
-    --no-services) SKIP_SERVICES=1 ;;
-    -h | --help)
-        usage
-        exit 0
-        ;;
-    *)
-        printf 'Unknown argument: %s\n' "$arg" >&2
-        usage >&2
-        exit 2
-        ;;
-    esac
-done
-
-# ---------- helpers ----------
-if [[ -t 1 ]]; then
-    B=$'\e[1m' R=$'\e[31m' Y=$'\e[33m' G=$'\e[32m' N=$'\e[0m'
-else
-    B='' R='' Y='' G='' N=''
-fi
-step() { printf '\n%s==> %s%s\n' "$B" "$*" "$N"; }
-info() { printf '%s\n' "$*"; }
-ok() { printf '%s%s%s\n' "$G" "$*" "$N"; }
-warn() {
-    printf '%sWARNING: %s%s\n' "$Y" "$*" "$N" >&2
-    WARNINGS+=("$*")
-}
-die() {
-    printf '%sERROR: %s%s\n' "$R" "$*" "$N" >&2
-    exit 1
-}
-trap 'die "Failed at line $LINENO: $BASH_COMMAND"' ERR
-
+log() { printf '[install] %s\n' "$*"; }
+warn() { printf '[install] warning: %s\n' "$*" >&2; WARNINGS+=("$*"); }
+die() { printf '[install] error: %s\n' "$*" >&2; exit 1; }
 ask_yes() {
-    local prompt="$1" answer
-    if ((ASSUME_YES)); then
-        printf '%s [auto-yes]\n' "$prompt"
-        return 0
-    fi
-    read -r -p "$prompt [y/N] " answer || true
+    local answer=''
+    if ((ASSUME_YES)); then return 0; fi
+    read -r -p "$* [y/N] " answer || true
     [[ "$answer" =~ ^([yY]|[yY][eE][sS])$ ]]
 }
-
-read_manifest() { grep -Ev '^[[:space:]]*(#|$)' "$1" | sed 's/[[:space:]]*#.*$//; s/^[[:space:]]*//; s/[[:space:]]*$//'; }
-
-is_arch_based() {
-    [[ -f /etc/arch-release ]] && return 0
-    local ids
-    ids="$(
-        # shellcheck disable=SC1091
-        . /etc/os-release 2>/dev/null
-        printf '%s %s' "${ID:-}" "${ID_LIKE:-}"
-    )" || return 1
-    [[ " $ids " == *" arch "* ]]
+cleanup() {
+    local status=$?
+    trap - EXIT
+    if ((ARMED)); then
+        printf '[install] Deployment failed; restoring backed-up configuration.\n' >&2
+        python3 "$SUPPORT" restore "$HOME" "$BACKUP" ||
+            printf '[install] Recovery incomplete. Keep backup: %s\n' "$BACKUP" >&2
+    fi
+    if [[ -n "$STAGE" && -d "$STAGE" ]]; then rm -rf -- "$STAGE"; fi
+    exit "$status"
 }
-
-# Rewrite OLD_HOME/ to $HOME/ in every tracked text file of dots/ and profiles/.
-# Plain `sed`, idempotent, and a no-op when the home directory is unchanged.
-# NOTE: this edits tracked files; do not commit them from a machine whose home
-# directory differs from OLD_HOME.
-rewrite_home() {
-    local new_home="$HOME" repl pattern f
-    local -a files=()
-    if [[ "$new_home" == "$OLD_HOME" ]]; then
-        info "Home directory is $OLD_HOME; no path rewrite needed."
-        return 0
-    fi
-    mapfile -d '' -t files < <(grep -rlIFZ --exclude-dir=.git -- "$OLD_HOME/" "$SOURCE_ROOT" "$PROFILES_DIR" 2>/dev/null || true)
-    ((${#files[@]})) || {
-        info "No files contain $OLD_HOME/; nothing to rewrite."
-        return 0
-    }
-    # Escape the replacement for sed (\ & and the | delimiter).
-    repl="${new_home//\\/\\\\}"
-    repl="${repl//&/\\&}"
-    repl="${repl//|/\\|}"
-    pattern="${OLD_HOME//./\\.}/"
-    for f in "${files[@]}"; do
-        sed -i "s|${pattern}|${repl}/|g" "$f"
-        ok "Rewrote paths in ${f#"$ROOT"/}"
-    done
-    if grep -rqIF --exclude-dir=.git -- "$OLD_HOME/" "$SOURCE_ROOT" "$PROFILES_DIR" 2>/dev/null; then
-        warn "Some files still contain $OLD_HOME/ after the rewrite."
-    fi
-}
-
-# Archive the files chezmoi is about to overwrite (private, restorable with
-# `tar -xzf <archive> -C /`).
-backup_existing() {
-    local managed_out p backup
-    local -a managed=() existing=()
-    if ! managed_out="$("${CZ[@]}" managed --include=files --path-style=absolute 2>&1)"; then
-        warn "chezmoi managed failed, so no backup was made: ${managed_out}"
-        return 0
-    fi
-    mapfile -t managed <<<"$managed_out"
-    for p in "${managed[@]}"; do
-        if [[ -f "$p" ]]; then existing+=("$p"); fi
-    done
-    if ((${#existing[@]} == 0)); then
-        info 'No existing managed files to back up.'
-        return 0
-    fi
-    mkdir -p -- "$STATE_DIR"
-    backup="$STATE_DIR/backup-$(date +%Y%m%d-%H%M%S).tar.gz"
-    if (umask 077 && tar -czf "$backup" -- "${existing[@]}" 2>/dev/null); then
-        ok "Backed up ${#existing[@]} existing files to $backup"
-    else
-        warn 'Could not create the backup archive.'
-    fi
-}
-
-# ---------- 1. sanity checks ----------
-step 'Checking the system'
-((EUID != 0)) || die 'Run as your normal user, not root. sudo is used where needed.'
-is_arch_based || die 'This installer targets Arch Linux and Arch-based distributions.'
-command -v pacman >/dev/null 2>&1 || die 'pacman was not found.'
-command -v sudo >/dev/null 2>&1 || die 'sudo is required. As root: pacman -S sudo, then add your user to wheel.'
-command -v curl >/dev/null 2>&1 || die 'curl is required (pacman -S curl).'
-sudo -v || die 'sudo authentication failed.'
-curl -fsI --max-time 10 https://archlinux.org >/dev/null 2>&1 ||
-    die 'No network connection. Connect first (iwctl / nmcli) and re-run.'
-
-[[ "$ROOT" == "$(cd -- "$HOME/.dotfiles" 2>/dev/null && pwd -P || true)" ]] ||
-    die "The repository must be cloned to ~/.dotfiles (this copy is at $ROOT)."
-[[ "$(tr -d '[:space:]' <"$ROOT/.chezmoiroot" 2>/dev/null)" == dots ]] ||
-    die '.chezmoiroot at the repository root must contain exactly: dots'
-[[ -d "$SOURCE_ROOT/dot_config/hypr" ]] || die 'Expected dots/dot_config/hypr in this repository.'
-[[ -f "$PACMAN_MANIFEST" ]] || die "Missing $PACMAN_MANIFEST"
-
-wallpaper_dir="$SOURCE_ROOT/Pictures/Wallpapers"
-find "$wallpaper_dir" -type f -print -quit 2>/dev/null | grep -q . ||
-    die "No wallpapers in $wallpaper_dir. On the source computer run scripts/import-wallpapers.sh, commit, and pull here."
-
-# git does not always keep the executable bit (zip downloads, odd filesystems).
-chmod +x "$ROOT/install.sh" "$ROOT/post-install.sh" "$ROOT"/scripts/* "$ROOT"/profiles/*/post-apply.sh 2>/dev/null || true
-
-# ---------- 2. packages ----------
-step 'Packages'
-mapfile -t packages < <(
-    read_manifest "$PACMAN_MANIFEST"
-    printf '%s\n' "${EXTRA_PKGS[@]}" "${BOOTSTRAP_PKGS[@]}"
-)
-mapfile -t packages < <(printf '%s\n' "${packages[@]}" | awk '!seen[$0]++')
-((${#packages[@]} > 0)) || die 'The package list is empty.'
-
-printf 'Packages to install (%d):\n' "${#packages[@]}"
-printf '  %s\n' "${packages[@]}"
-info 'This runs a FULL system upgrade (pacman -Syu) first.'
-ask_yes 'Proceed with system upgrade and package installation?' || {
-    info 'Cancelled.'
-    exit 0
-}
-
-PACFLAGS=()
-((ASSUME_YES)) && PACFLAGS=(--noconfirm)
-sudo pacman -Syu "${PACFLAGS[@]}"
-missing=()
-for p in "${packages[@]}"; do
-    pacman -Si -- "$p" >/dev/null 2>&1 || missing+=("$p")
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'printf "[install] Failed at line %s: %s\n" "$LINENO" "$BASH_COMMAND" >&2' ERR
+while (($#)); do
+    case "$1" in
+        --yes|-y) ASSUME_YES=1 ;;
+        --with-aur) WITH_AUR=1 ;;
+        --no-services) SKIP_SERVICES=1 ;;
+        --check) CHECK_ONLY=1 ;;
+        --tty-autostart) TTY_AUTOSTART=1 ;;
+        --profile) (($# >= 2)) || die '--profile needs a name'; PROFILE=$2; shift ;;
+        --help|-h) usage; exit 0 ;;
+        *) die "Unknown argument: $1" ;;
+    esac
+    shift
 done
-if ((${#missing[@]})); then
-    die "Not found in the enabled repositories: ${missing[*]}. Fix packages/arch-desktop.txt (AUR packages belong in aur-optional.txt)."
-fi
-sudo pacman -S --needed "${PACFLAGS[@]}" "${packages[@]}"
-
+((EUID != 0)) || die 'Run as your normal user; sudo is used only where needed.'
+[[ -f /etc/arch-release ]] || die 'This installer requires Arch Linux or an Arch-based system.'
+[[ "$ROOT" == "$(realpath -m -- "$HOME/.dotfiles")" ]] || die 'Clone the repository at ~/.dotfiles.'
+[[ -z "${XDG_CONFIG_HOME:-}" || "$XDG_CONFIG_HOME" == "$HOME/.config" ]] ||
+    die 'These dotfiles target ~/.config; custom XDG_CONFIG_HOME is not supported.'
+[[ -z "${XDG_STATE_HOME:-}" || "$XDG_STATE_HOME" == "$HOME/.local/state" ]] ||
+    die 'These dotfiles target ~/.local/state; custom XDG_STATE_HOME is not supported.'
+[[ -f "$ROOT/.chezmoiroot" && "$(tr -d '[:space:]' <"$ROOT/.chezmoiroot")" == dots ]] || die 'Invalid .chezmoiroot.'
+[[ -f "$SUPPORT" && -d "$SOURCE_ROOT/dot_config/hypr" ]] || die 'Incomplete checkout.'
+for alternative in "$HOME/.config/chezmoi/chezmoi.yaml" "$HOME/.config/chezmoi/chezmoi.yml" "$HOME/.config/chezmoi/chezmoi.json"; do
+    [[ ! -e "$alternative" ]] || die "Existing $alternative must be migrated to TOML first; it will not be overwritten."
+done
+if [[ -z "$PROFILE" ]]; then IFS= read -r PROFILE <"$ROOT/profiles/.current" || true; fi
+[[ "$PROFILE" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ && -s "$ROOT/profiles/$PROFILE/noctalia/settings.toml" ]] || die 'Invalid or missing selected profile.'
+[[ -d "$SOURCE_ROOT/Pictures/Wallpapers" ]] || die 'Wallpaper assets are missing.'
+wallpaper=$(find "$SOURCE_ROOT/Pictures/Wallpapers" -type f -print -quit)
+[[ -n "$wallpaper" ]] || die 'Import wallpapers into dots/Pictures/Wallpapers first.'
+for command in pacman vercmp systemctl; do command -v "$command" >/dev/null || die "Missing command: $command"; done
+read_manifest() {
+    [[ -f "$1" ]] || die "Missing manifest: $1"
+    awk '{sub(/#.*/, ""); gsub(/^[ \t]+|[ \t]+$/, ""); if(length) print}' "$1"
+}
+mapfile -t packages < <(read_manifest "$ROOT/packages/arch-desktop.txt")
+((${#packages[@]})) || die 'Empty desktop package manifest.'
+for package in "${packages[@]}"; do [[ "$package" =~ ^[a-zA-Z0-9@._+-]+$ ]] || die "Invalid package name: $package"; done
+AUR_HELPER=''
 if ((WITH_AUR)); then
-    [[ -f "$AUR_MANIFEST" ]] || die "Missing $AUR_MANIFEST"
-    mapfile -t aur_packages < <(read_manifest "$AUR_MANIFEST")
-    if ((${#aur_packages[@]})); then
-        if command -v yay >/dev/null 2>&1; then
-            aur_helper=(yay -S --needed)
-        elif command -v paru >/dev/null 2>&1; then
-            aur_helper=(paru -S --needed)
-        else die '--with-aur needs yay or paru already installed. Install and review one yourself, then re-run.'; fi
-        printf '\nOptional AUR packages (%d):\n' "${#aur_packages[@]}"
-        printf '  %s\n' "${aur_packages[@]}"
-        info 'AUR packages are unreviewed user submissions: check each PKGBUILD.'
-        if ask_yes 'Install these optional AUR packages?'; then
-            "${aur_helper[@]}" "${aur_packages[@]}" || warn 'Some AUR packages failed to install.'
-        fi
+    [[ -f "$ROOT/packages/aur-optional.txt" ]] || die 'Missing optional AUR manifest.'
+    command -v yay >/dev/null && AUR_HELPER=yay
+    if [[ -z "$AUR_HELPER" ]] && command -v paru >/dev/null; then AUR_HELPER=paru; fi
+    [[ -n "$AUR_HELPER" ]] || die '--with-aur requires an existing yay or paru.'
+fi
+check_versions() {
+    local package minimum version
+    for entry in "hyprland:$MIN_HYPRLAND" "noctalia:$MIN_NOCTALIA" "yazi:$MIN_YAZI"; do
+        package=${entry%%:*}; minimum=${entry#*:}
+        version=$(pacman -Q "$package" 2>/dev/null | awk '{print $2}') || die "$package is not installed."
+        version=${version#*:}; version=${version%-*}
+        (($(vercmp "$version" "$minimum") >= 0)) || die "$package $version is older than required $minimum."
+        log "$package $version (minimum $minimum)"
+    done
+    python3 -c 'import sys,tomllib; assert sys.version_info >= (3,11)' || die 'Python 3.11+ is required.'
+}
+if ((CHECK_ONLY)); then
+    missing=()
+    for package in "${packages[@]}"; do pacman -Q "$package" >/dev/null 2>&1 || missing+=("$package"); done
+    if ((${#missing[@]})); then printf 'Missing packages: %s\n' "${missing[*]}"; fi
+    check_versions
+    python3 "$SUPPORT" plugins "$ROOT/profiles/$PROFILE/noctalia/settings.toml" >/dev/null
+    log "Selected profile: $PROFILE"
+    ((${#missing[@]} == 0)) || exit 1
+    log 'Read-only checks passed.'; exit 0
+fi
+command -v sudo >/dev/null || die 'sudo is required.'
+command -v flock >/dev/null || die 'flock from util-linux is required.'
+mkdir -p -- "$STATE_DIR"
+exec 9>"$STATE_DIR/install.lock"
+flock -n 9 || die 'Another installer is running.'
+log "Selected profile: $PROFILE; desktop packages: ${#packages[@]}"
+ask_yes 'Upgrade the system and install desktop packages?' || { log 'Cancelled.'; exit 0; }
+# Refresh, upgrade, and install together; never perform a partial-upgrade -Sy.
+sudo -v
+PACFLAGS=(); ((ASSUME_YES)) && PACFLAGS=(--noconfirm)
+sudo pacman -Syu --needed "${PACFLAGS[@]}" -- "${packages[@]}"
+if ((WITH_AUR)); then
+    mapfile -t aur_packages < <(read_manifest "$ROOT/packages/aur-optional.txt")
+    for package in "${aur_packages[@]}"; do [[ "$package" =~ ^[a-zA-Z0-9@._+-]+$ ]] || die "Invalid AUR package: $package"; done
+    if ((${#aur_packages[@]})) && ask_yes 'Install the optional AUR packages?'; then
+        "$AUR_HELPER" -S --needed "${PACFLAGS[@]}" -- "${aur_packages[@]}" || warn 'Some optional AUR packages failed.'
     fi
 fi
-
-# Version gate: an older Hyprland cannot read hyprland.lua and would start with no config.
-step 'Hyprland version'
-hypr_ver="$(pacman -Q hyprland 2>/dev/null | awk '{print $2}' || true)"
-[[ -n "$hypr_ver" ]] || die 'hyprland is not installed.'
-hypr_ver="${hypr_ver#*:}" # drop epoch
-hypr_ver="${hypr_ver%-*}" # drop pkgrel
-if (($(vercmp "$hypr_ver" "$MIN_HYPRLAND") < 0)); then
-    die "Hyprland $hypr_ver is older than $MIN_HYPRLAND, the first release with Lua configuration. Update your mirrors/distribution and re-run."
-fi
-ok "Hyprland $hypr_ver (>= $MIN_HYPRLAND)"
-
-# ---------- 3. directories ----------
-step 'User directories'
-command -v xdg-user-dirs-update >/dev/null 2>&1 && xdg-user-dirs-update || true
-mkdir -p "$HOME/Pictures/Wallpapers" "$HOME/Pictures/Screenshots" "$HOME/Videos/Recordings" \
-    "$HOME/Documents/Notes" "$HOME/.local/bin" "$HOME/.cache" "$STATE_DIR"
-
-# ---------- 4. services ----------
-if ((!SKIP_SERVICES)) && command -v systemctl >/dev/null 2>&1; then
-    step 'Services'
-    enable_unit() { # unit, prompt
-        local unit="$1" prompt="$2"
-        systemctl list-unit-files "$unit" 2>/dev/null | grep -q "^$unit" || return 0
-        systemctl is-active --quiet "$unit" && return 0
-        ask_yes "$prompt" && sudo systemctl enable --now "$unit" || info "Skipped $unit."
+check_versions
+STAGE=$(mktemp -d "$STATE_DIR/install-stage-XXXXXX")
+python3 "$SUPPORT" prepare "$ROOT" "$PROFILE" "$STAGE"
+CZ=(chezmoi --source "$STAGE/dots" --destination "$HOME" --no-pager)
+[[ "$(realpath -- "$("${CZ[@]}" source-path)")" == "$(realpath -- "$STAGE/dots")" ]] || die 'Unexpected chezmoi source.'
+# Validate staged syntax without executing Lua or Fish configuration.
+while IFS= read -r -d '' file; do luac -p "$file"; done < <(find "$STAGE/dots" -type f -name '*.lua' -print0)
+while IFS= read -r -d '' file; do fish --no-execute "$file"; done < <(find "$STAGE/dots" -type f -name '*.fish' -print0)
+"${CZ[@]}" diff
+"${CZ[@]}" status
+ask_yes 'Apply this configuration?' || { log 'Configuration not applied; checkout unchanged.'; exit 0; }
+# Back up target files, directory modes, symlinks, source edits and chezmoi settings.
+"${CZ[@]}" managed --include=dirs,files,symlinks --path-style=absolute --nul-path-separator >"$STAGE/targets"
+python3 "$SUPPORT" source-paths "$ROOT" "$STAGE" >>"$STAGE/targets"
+CZ_CONFIG="$HOME/.config/chezmoi/chezmoi.toml"
+printf '%s\0' "$CZ_CONFIG" "$STATE_DIR/tty-autostart" >>"$STAGE/targets"
+BACKUP="$STATE_DIR/install-backup-$(date +%Y%m%d-%H%M%S)-${STAGE##*-}"
+python3 "$SUPPORT" backup "$HOME" "$BACKUP" "$STAGE/targets"
+ARMED=1
+"${CZ[@]}" apply --verbose
+noctalia config validate
+python3 "$SUPPORT" commit "$ROOT" "$STAGE"
+python3 "$SUPPORT" set-source "$CZ_CONFIG" "$SOURCE_ROOT"
+if ((TTY_AUTOSTART)); then : >"$STATE_DIR/tty-autostart"; fi
+ARMED=0
+log "Configuration deployed. Recovery files: $BACKUP"
+xdg-user-dirs-update || warn 'Could not update XDG user directories.'
+mkdir -p -- "$HOME/Pictures/Screenshots" "$HOME/Videos/Recordings" "$HOME/Documents/Notes" \
+    "$HOME/Music" "$HOME/.local/state/mpd/playlists" "$HOME/.local/share/mpd/lyrics"
+chmod 700 "$HOME/.local/state/mpd"
+fc-cache -f >/dev/null 2>&1 || warn 'Font cache refresh failed.'
+# Service changes happen only after deployment/validation succeeds.
+if ((!SKIP_SERVICES)); then
+    enable_system() {
+        local unit=$1
+        if ! systemctl list-unit-files "$unit" --no-legend 2>/dev/null | awk '{print $1}' | grep -Fxq "$unit"; then
+            warn "Unit unavailable: $unit"; return
+        fi
+        if ask_yes "Enable $unit at boot and start it now?"; then
+            sudo systemctl enable --now "$unit" || warn "Could not enable $unit."
+        fi
     }
     if systemctl is-active --quiet iwd.service || systemctl is-active --quiet systemd-networkd.service; then
-        warn 'iwd/systemd-networkd is active. Enabling NetworkManager too can conflict; VPN Manager needs NetworkManager.'
-    fi
-    enable_unit NetworkManager.service 'Enable NetworkManager (needed by the VPN Manager plugin; may change how Wi-Fi is managed)?'
-    enable_unit bluetooth.service 'Enable Bluetooth?'
-    enable_unit power-profiles-daemon.service 'Enable power-profiles-daemon (Noctalia power profile controls)?'
-    systemctl --user enable --now mpd.service 2>/dev/null || true
+        warn 'Existing network backend detected; NetworkManager was left untouched. Its VPN plugin needs NetworkManager.'
+    else enable_system NetworkManager.service; fi
+    enable_system bluetooth.service
+    if systemctl is-active --quiet tlp.service || systemctl is-active --quiet tuned.service; then
+        warn 'Existing power manager detected; power-profiles-daemon was left untouched.'
+    else enable_system power-profiles-daemon.service; fi
+    if systemctl --user show-environment >/dev/null 2>&1; then
+        systemctl --user daemon-reload || warn 'Could not reload user units.'
+        for unit in pipewire.socket pipewire-pulse.socket wireplumber.service; do
+            systemctl --user enable --now "$unit" || warn "Could not enable $unit."
+        done
+        if systemctl is-active --quiet mpd.service; then
+            warn 'System MPD is active; the MPD user service was not started to avoid a port conflict.'
+        elif ask_yes 'Enable the configured MPD user service?'; then
+            systemctl --user enable --now mpd.service || warn 'Could not enable MPD.'
+        fi
+    else warn 'No user service manager available; enable audio/MPD after logging in.'; fi
 fi
-
-# ---------- 5. home paths ----------
-step 'Personalizing configuration paths'
-rewrite_home
-
-# ---------- 6. chezmoi ----------
-step 'Dotfiles (chezmoi)'
-CZ=(chezmoi --source "$ROOT" --no-pager)
-actual_source="$(realpath -- "$("${CZ[@]}" source-path)")"
-[[ "$actual_source" == "$(realpath -- "$SOURCE_ROOT")" ]] ||
-    die "chezmoi source is '$actual_source', expected '$SOURCE_ROOT'. Check .chezmoiroot."
-
-# Make plain `chezmoi diff/apply/add` use this repository from now on.
-cz_conf="${XDG_CONFIG_HOME:-$HOME/.config}/chezmoi/chezmoi.toml"
-if [[ ! -e "$cz_conf" ]]; then
-    mkdir -p "$(dirname "$cz_conf")"
-    printf 'sourceDir = "%s"\n' "$ROOT" >"$cz_conf"
-    ok "Wrote $cz_conf (sourceDir = $ROOT)"
-elif [[ "$(realpath -- "$(chezmoi source-path 2>/dev/null || echo /nonexistent)")" != "$actual_source" ]]; then
-    warn "Plain 'chezmoi' does not use this repo. Add: sourceDir = \"$ROOT\" to $cz_conf"
+fish_path=$(command -v fish)
+if [[ "$(getent passwd "$(id -un)" | cut -d: -f7)" != "$fish_path" ]] && ask_yes 'Set Fish as your login shell?'; then
+    if grep -Fxq "$fish_path" /etc/shells; then
+        sudo chsh -s "$fish_path" "$(id -un)" || warn 'Could not set the login shell.'
+    else warn 'Fish is missing from /etc/shells; check the package installation.'; fi
 fi
-
-info 'Previewing changes. Review carefully:'
-"${CZ[@]}" diff || true
-"${CZ[@]}" status || true
-ask_yes 'Apply the dotfiles now?' || {
-    info 'Not applied. Later: chezmoi diff && chezmoi apply'
-    exit 0
-}
-backup_existing
-"${CZ[@]}" apply -v
-
-command -v fc-cache >/dev/null 2>&1 && fc-cache -f >/dev/null 2>&1 || true
-if command -v fc-list >/dev/null 2>&1 && ! fc-list | grep -qi 'Google Sans Flex'; then
-    warn 'Font "Google Sans Flex" (used by fuzzel.ini) is not installed; fuzzel will fall back to a default font.'
-fi
-
-# ---------- 7. login shell ----------
-step 'Login shell'
-fish_path="$(command -v fish || true)"
-if [[ -n "$fish_path" && "$(getent passwd "$USER" | cut -d: -f7)" != "$fish_path" ]]; then
-    grep -qx "$fish_path" /etc/shells || echo "$fish_path" | sudo tee -a /etc/shells >/dev/null
-    if ask_yes "Set fish as your login shell (needed for the tty1 Hyprland autostart)?"; then
-        sudo chsh -s "$fish_path" "$USER" || warn 'chsh failed; run: chsh -s /usr/bin/fish'
-    fi
-fi
-
-# ---------- 8. validation ----------
-step 'Validation'
-if command -v noctalia >/dev/null 2>&1; then
-    noctalia config validate || warn 'noctalia config validate reported errors; inspect before logging in.'
-else
-    warn 'noctalia is not installed or not on PATH.'
-fi
-[[ -f "$HOME/.config/hypr/hyprland.lua" ]] || warn "$HOME/.config/hypr/hyprland.lua is missing after apply."
-current_profile=''
-[[ -f "$PROFILES_DIR/.current" ]] && IFS= read -r current_profile <"$PROFILES_DIR/.current" || true
-if [[ ! "$current_profile" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ || ! -d "$PROFILES_DIR/$current_profile" ]]; then
-    warn "profiles/.current does not name an existing profile ('$current_profile'). Run: $ROOT/scripts/profile-switch"
-fi
-
-# ---------- summary ----------
-step 'Done'
-if ((${#WARNINGS[@]})); then
-    printf '%sWarnings (%d):%s\n' "$Y" "${#WARNINGS[@]}" "$N"
-    printf '  - %s\n' "${WARNINGS[@]}"
-fi
-
-cat <<DONE
-
-Next:
-  1. Reboot (or log out), then log in on tty1: fish starts Hyprland via start-hyprland.
-     Log: ~/.cache/hyprland.log
-  2. Inside Hyprland, run once:  $ROOT/post-install.sh
-     (enables and fetches the Noctalia plugins; re-run if one fails)
-  3. Sign into Google again if the calendar asks.
-  4. Open nvim once and let lazy.nvim install plugins.
-Backups of replaced files: $STATE_DIR
-DONE
-
-echo "Reloading Hyprland Configuration..."
-hyprctl reload
+for optional in mpvpaper spicetify; do command -v "$optional" >/dev/null || warn "Optional command missing: $optional (see AUR manifest)."; done
+if [[ ! -e /dev/video10 ]]; then warn 'Android embedded preview needs a separately configured V4L2 loopback device; standalone scrcpy remains available.'; fi
+log 'Installation finished. Start/restart Hyprland, then run: bash ~/.dotfiles/post-install.sh'
+log 'No running compositor was explicitly reloaded.'
+if ((${#WARNINGS[@]})); then printf 'Warnings:\n'; printf '  - %s\n' "${WARNINGS[@]}"; fi

@@ -8,8 +8,11 @@ end
 
 local function before(a, b)
     local x, y = identity(a), identity(b)
-    -- Stable IDs are decimal strings; avoid precision loss through tonumber().
-    if x:match("^%d+$") and y:match("^%d+$") and #x ~= #y then return #x < #y end
+    -- Native stable IDs are unpadded hexadecimal strings. Length then lexical
+    -- order preserves their numeric order without converting large IDs to numbers.
+    -- Apply the same ordering to every ID (including fallback addresses): mixing
+    -- numeric and lexical comparison can create cycles such as 9 < 10 < 1a < 9.
+    if #x ~= #y then return #x < #y end
     return x < y
 end
 

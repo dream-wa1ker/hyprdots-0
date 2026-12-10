@@ -14,8 +14,17 @@ return {
     windowOpacity = 0.85,
     blurSize = 6,
 
+    apps = {
+        spotify = {
+            command = "spotify-launcher",
+            classes = { "Spotify", "spotify" },
+            geometry = { w = 1168, h = 810, x = 726, y = 365 },
+            auto_float = true,
+        },
+    },
+
     -- Application examples: uncomment only what you want to change.
-    -- apps = {
+    -- Add further app overrides inside apps above:
     --     terminal = { command = "foot", classes = { "foot" }, exec_args = { "-e" } },
     --     browser = { command = "firefox", classes = { "firefox" } },
     --     editor = { command = "kate", terminal = false },
@@ -23,7 +32,6 @@ return {
     --     appearance = { geometry = { wp = 0.55, hp = 0.65 }, auto_float = false },
     --     myTool = { command = "my-tool", classes = { "my-tool" },
     --         geometry = { wp = 0.5, hp = 0.6 }, auto_float = true },
-    -- },
 
     -- blurPasses = 2,
     -- windowGapsIn = 3,

@@ -15,18 +15,8 @@ local function same(a, b)
     return true
 end
 
-local function normalize(key)
-    if type(key) ~= "string" then return nil, "key must be a string" end
-    local parts, seen = {}, {}
-    for part in (key .. "+"):gmatch("(.-)%+") do
-        local token = part:match("^%s*(.-)%s*$"):lower()
-        if token == "" then return nil, "key contains an empty component" end
-        if seen[token] then return nil, "key contains a repeated component" end
-        seen[token] = true; parts[#parts + 1] = token
-    end
-    table.sort(parts)
-    return table.concat(parts, "+")
-end
+local match = require("hyprland.lib.bind_match")
+local normalize = match.key
 
 local function scope_name(scope)
     if scope == nil or scope == "" or scope == "default" or scope == "reset" then return "default" end
@@ -287,11 +277,7 @@ function M.register(definitions, custom_loader)
         end
     end
     local legacy_by_key, legacy_order = {}, {}
-    local function identity(entry)
-        local normalized = normalize(entry.key)
-        local scope = scope_name(entry.submap)
-        return scope .. ":" .. normalized
-    end
+    local identity = match.identity
     for _, item in ipairs(legacy) do
         local err = validate(item.value, false, true)
         if err then
@@ -312,11 +298,29 @@ function M.register(definitions, custom_loader)
         end
     end
     local occupied, handled, cache = {}, {}, {}
+    -- Reserve exits across every scope before registration, so a universal custom
+    -- binding cannot occupy Escape before placement mode's protected exit loads.
+    local protected = {}
+    for _, scope in ipairs(scope_order) do
+        for _, plan in ipairs(scopes[scope]) do
+            if plan.preferred.internal then protected[#protected + 1] = plan end
+        end
+    end
     local function try_entry(entry, plan)
-        local key = identity(entry)
-        if occupied[key] then
+        local conflict
+        if not entry.internal then
+            for _, exit in ipairs(protected) do
+                if match.overlap(entry, exit.preferred) then conflict = exit.id; break end
+            end
+        end
+        if not conflict then
+            for _, previous in ipairs(occupied) do
+                if match.overlap(entry, previous.entry) then conflict = previous.id; break end
+            end
+        end
+        if conflict then
             report("binding '" .. (plan.id or entry.key) .. "': shortcut " .. entry.key
-                .. " in submap '" .. scope_name(entry.submap) .. "' conflicts with '" .. occupied[key] .. "'")
+                .. " in submap '" .. scope_name(entry.submap) .. "' conflicts with '" .. conflict .. "'")
             return false, "collision"
         end
         local options = copy(entry.options or {})
@@ -356,8 +360,10 @@ function M.register(definitions, custom_loader)
             report("binding '" .. (plan.id or entry.key) .. "': registration failed: " .. tostring(handle)); return false,
                 "failure"
         end
-        occupied[key] = plan.id or entry.id or ("anonymous shortcut " .. entry.key); result.registered = result
-        .registered + 1
+        occupied[#occupied + 1] = {
+            entry = copy(entry), id = plan.id or entry.id or ("anonymous shortcut " .. entry.key),
+        }
+        result.registered = result.registered + 1
         if plan.id then result.handles[plan.id] = handle end
         return true
     end

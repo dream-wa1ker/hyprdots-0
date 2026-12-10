@@ -39,3 +39,6 @@ hl.on("window.active", function(win)
     raising = false
     if not ok then print("[Hyprland config] raiseOnFocus: " .. tostring(err)) end
 end)
+
+-- Global empty-special handling, regardless of which binding or app moved a window.
+require("hyprland.lib.special_workspaces").install()

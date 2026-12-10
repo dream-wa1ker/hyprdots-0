@@ -3,6 +3,9 @@ hyprland
 noctalia
 chezmoi
 git
+base-devel
+util-linux
+lua
 fish
 starship
 eza
@@ -16,10 +19,14 @@ foot
 fuzzel
 chromium
 neovim
+clang
+tree-sitter-cli
 dolphin
 pavucontrol
 partitionmanager
 nwg-look
+nm-connection-editor
+spotify-launcher
 
 # Status, media and music
 btop
@@ -30,6 +37,20 @@ mpc
 mpd-mpris
 rmpc
 playerctl
+
+# Yazi file manager, dashboard, content search, and previews
+# bat/fzf/zoxide and ffmpeg are listed elsewhere; vim provides /usr/bin/xxd.
+yazi
+python
+mediainfo
+imagemagick
+ripgrep
+ripgrep-all
+fd
+7zip
+poppler
+resvg
+vim
 
 # PipeWire and audio controls
 pipewire
@@ -67,6 +88,14 @@ gpu-screen-recorder
 udiskie
 udisks2
 pacman-contrib
+arch-audit
+yt-dlp
+mpv
+android-tools
+scrcpy
+psmisc
+qrencode
+sshfs
 
 # VPN Manager plugin (requires NetworkManager; OpenVPN support for .ovpn profiles)
 networkmanager
@@ -76,6 +105,7 @@ networkmanager-openvpn
 xdg-desktop-portal
 xdg-desktop-portal-hyprland
 xdg-desktop-portal-gtk
+xdg-desktop-portal-kde
 xdg-utils
 xdg-user-dirs
 zenity
@@ -91,4 +121,7 @@ ttf-cascadia-code-nerd
 ttf-hack-nerd
 ttf-victor-mono-nerd
 otf-commit-mono-nerd
+ttf-jetbrains-mono-nerd
+ttf-iosevka-nerd
 papirus-icon-theme
+adwaita-cursors

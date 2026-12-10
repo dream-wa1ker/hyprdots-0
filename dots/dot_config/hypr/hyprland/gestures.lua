@@ -2,6 +2,7 @@
 -- dream-wa1ker
 
 local vars = require("hyprland.variables")
+local scratchpad = require("hyprland.lib.scratchpad")
 
 hl.config({
     gestures = {
@@ -25,16 +26,14 @@ hl.gesture({
 hl.gesture({
     fingers        = vars.gestureFingers,
     direction      = "up",
-    action         = "special",
-    workspace_name = "special",
+    action         = scratchpad.show,
 })
 
 -- 3-finger swipe down: hide special/scratchpad workspace
 hl.gesture({
     fingers        = vars.gestureFingers,
     direction      = "down",
-    action         = "special",
-    workspace_name = "special",
+    action         = scratchpad.hide,
 })
 
 -- 4-finger swipe down: sleep

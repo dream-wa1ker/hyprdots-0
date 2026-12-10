@@ -1,5 +1,3 @@
-# Auto start Hyprland on tty1
-if test -z "$DISPLAY" ;and test "$XDG_VTNR" -eq 1
-    mkdir -p ~/.cache
-    exec start-hyprland > ~/.cache/hyprland.log 2>&1
-end
+# Compatibility path. Fish automatically loads conf.d/auto-Hypr.fish.
+# TTY startup is guarded and opt-in; see install.sh --tty-autostart.
+source "$HOME/.config/fish/conf.d/auto-Hypr.fish"

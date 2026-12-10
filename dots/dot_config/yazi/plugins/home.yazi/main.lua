@@ -19,7 +19,8 @@ end
 return {
     setup = function(st, opts)
         opts = opts or {}
-        st.startup = opts.startup ~= false
+        -- Respect explicit directory/file arguments, even when they equal the cwd.
+        st.startup = opts.startup ~= false and #rt.args.entries == 0
         st.started = false
         ps.sub("cd", function(body)
             local tab = cx.tabs[body.tab]

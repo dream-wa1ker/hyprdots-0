@@ -430,10 +430,22 @@ source = "wallpaper"
 wallpaper_scheme = "m3-tonal-spot"
 
     [theme.templates]
-    builtin_ids = [ "alacritty", "btop", "cava", "foot", "gtk3", "gtk4", "hyprland", "kcolorscheme", "kitty", "qt" ]
+    builtin_ids = [
+        "alacritty",
+        "btop",
+        "cava",
+        "foot",
+        "gtk3",
+        "gtk4",
+        "hyprland",
+        "kcolorscheme",
+        "kitty",
+        "qt",
+    ]
     community_ids = [
         "codex",
         "opencode",
+        "spicetify",
         "chromium-based",
         "zen-browser",
         "gimp",
@@ -452,7 +464,7 @@ wallpaper_scheme = "m3-tonal-spot"
         "lazygit",
         "starship",
         "tmux",
-        "yazi"
+        "yazi",
     ]
 
 [wallpaper]
@@ -563,3 +575,5 @@ capsule = true
 empty_color = "surface_container"
 label_source = "name"
 urgent_color = "tertiary"
+[widget.tray]
+hide_passive = false

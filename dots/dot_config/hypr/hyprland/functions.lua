@@ -23,8 +23,13 @@ local function wsaction(action, range, i)
     return function()
         local activews = hl.get_active_workspace()
         if activews then
-            -- Named workspaces use workspace 1 as the group/slot reference.
-            local id   = type(activews.id) == "number" and activews.id or 1
+            -- Only positive integer IDs belong to the numbered workspace grid.
+            -- Named/special workspaces have negative IDs: use workspace 1 as
+            -- their group/slot reference instead of doing arithmetic on those IDs.
+            local id = activews.id
+            if type(id) ~= "number" or id <= 0 or id >= math.huge or id % 1 ~= 0 then
+                id = 1
+            end
             local slot = ((id - 1) % 10) + 1
             local s    = (i - 1) * 10 + slot
             local t    = math.floor((id - 1) / 10) * 10 + i

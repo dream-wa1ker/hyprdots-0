@@ -1,94 +1,64 @@
 #!/usr/bin/env bash
-# Run ONCE after your first login to Hyprland (Noctalia must be running).
-# Enabling a plugin fetches it if needed; Noctalia stores the result.
-#
-#   Usage: ~/.dotfiles/post-install.sh [--yes]
-#
-# SECURITY: community plugins run with your user's privileges inside the shell.
-# Read each plugin's source before you enable it; remove entries you do not use.
-set -uo pipefail
-
-# Format: <author>/<plugin>
-PLUGINS=(
-    dotnetrob/cat
-    blackbartblues/keymap # flagged deprecated; drop it if you do not use it
-    thepunkoff/pomodoro
-    jamesfeeder/special-workspaces
-    yuuto/arch-updater
-    aristides/udiskie
-    fel/ocr
-    h-jangra/region-recorder
-    andrewdems/vpn-manager
-    noctalia/notes
-)
-
+# Finish profile/plugin/theme setup after logging in to Hyprland.
+set -Eeuo pipefail
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/hyprdots"
 ASSUME_YES=0
+log() { printf '[post-install] %s\n' "$*"; }
+die() { printf '[post-install] error: %s\n' "$*" >&2; exit 1; }
 for arg in "$@"; do
     case "$arg" in
-    --yes | -y) ASSUME_YES=1 ;;
-    -h | --help)
-        sed -n '2,8p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
-        exit 0
-        ;;
-    *)
-        echo "Unknown argument: $arg" >&2
-        exit 2
-        ;;
+        --yes|-y) ASSUME_YES=1 ;;
+        --help|-h) printf 'Usage: bash post-install.sh [--yes]\nRun inside Hyprland after install.sh; reads plugins from the selected profile.\n'; exit 0 ;;
+        *) die "Unknown argument: $arg" ;;
     esac
 done
-
-command -v noctalia >/dev/null 2>&1 || {
-    echo 'noctalia not found.' >&2
-    exit 1
-}
-
-printf 'Plugins to enable (%d):\n' "${#PLUGINS[@]}"
-printf '  %s\n' "${PLUGINS[@]}"
+((EUID != 0)) || die 'Run as your normal desktop user.'
+[[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" && -n "${WAYLAND_DISPLAY:-}" ]] || die 'Run this step inside your Hyprland session.'
+for command in noctalia python3 flock; do command -v "$command" >/dev/null || die "Missing command: $command"; done
+IFS= read -r profile <"$ROOT/profiles/.current" || true
+[[ "${profile:-}" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ && -f "$ROOT/profiles/$profile/noctalia/settings.toml" ]] || die 'Invalid selected profile.'
+listing=$(python3 "$ROOT/scripts/install-support.py" plugins "$ROOT/profiles/$profile/noctalia/settings.toml")
+mapfile -t plugins <<<"$listing"
+log "Profile $profile; plugins to enable:"
+printf '  %s\n' "${plugins[@]}"
 if ((!ASSUME_YES)); then
-    read -r -p 'These are third-party plugins. Enable them? [y/N] ' answer || answer=''
-    [[ "$answer" =~ ^([yY]|[yY][eE][sS])$ ]] || {
-        echo 'Cancelled.'
-        exit 0
-    }
+    read -r -p 'Enable these plugins and apply the selected profile? [y/N] ' answer || answer=''
+    [[ "$answer" =~ ^([yY]|[yY][eE][sS])$ ]] || { log 'Cancelled.'; exit 0; }
 fi
-
-echo 'Waiting for Noctalia...'
-for _ in $(seq 1 30); do
-    noctalia msg plugins list >/dev/null 2>&1 && break
+mkdir -p -- "$STATE_DIR"
+exec 9>"$STATE_DIR/profile-switch.lock"
+flock -n 9 || die 'A profile switch/setup is already running.'
+ready=0
+for ((attempt=0; attempt<30; attempt++)); do
+    if noctalia msg plugins list >/dev/null 2>&1; then ready=1; break; fi
     sleep 1
 done
-noctalia msg plugins list >/dev/null 2>&1 || {
-    echo 'Noctalia is not running. Log in to Hyprland first, then re-run.' >&2
-    exit 1
-}
-
-# A plugin download can fail on a flaky network, so try a few times.
-enable_plugin() {
-    local id="$1"
-    for _ in 1 2 3; do
-        noctalia msg plugins enable "$id" && return 0
-        sleep 3
+((ready)) || die 'Noctalia is not running; start a Hyprland session and retry.'
+failed=()
+for plugin in "${plugins[@]}"; do
+    enabled=0
+    # Always ask the host to ensure the plugin: saved enabled flags do not prove
+    # that a clean machine has downloaded/materialized the plugin yet.
+    for ((attempt=1; attempt<=3; attempt++)); do
+        if noctalia msg plugins enable "$plugin"; then enabled=1; break; fi
+        if ((attempt<3)); then sleep 1; fi
     done
-    return 1
-}
-
-failed=0
-listing="$(noctalia msg plugins list)"
-for id in "${PLUGINS[@]}"; do
-    if grep -Eq "^${id} .*enabled" <<<"$listing"; then
-        echo "ok       $id"
-    elif enable_plugin "$id"; then
-        echo "enabled  $id"
-    else
-        echo "FAILED   $id" >&2
-        failed=1
-    fi
+    if ((enabled)); then log "Ready: $plugin"; else failed+=("$plugin"); fi
 done
-
-echo
-noctalia msg plugins list | grep -E "^($(
-    IFS='|'
-    echo "${PLUGINS[*]}"
-))( |\$)" || true
-noctalia config validate || failed=1
-exit "$failed"
+if ((${#failed[@]})); then printf 'Failed plugins:\n' >&2; printf '  %s\n' "${failed[@]}" >&2; exit 1; fi
+noctalia msg config-reload
+noctalia msg templates-apply
+# Metadata downloads may finish after the IPC acknowledgement. Discovery is read-only.
+ready=0
+for ((attempt=0; attempt<45; attempt++)); do
+    if python3 "$ROOT/scripts/profile-theme.py" capture >/dev/null 2>&1; then ready=1; break; fi
+    sleep 1
+done
+((ready)) || die 'Template metadata is incomplete; inspect Noctalia logs and retry.'
+noctalia config validate
+# profile-switch takes the same lock and provides palette verification/recovery.
+flock -u 9
+bash "$ROOT/scripts/profile-switch" "$profile"
+noctalia config validate
+log 'Selected plugins and profile are ready. Re-running this script is supported.'

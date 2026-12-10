@@ -4,7 +4,7 @@ A personal Yazi home dashboard, built for Yazi 26.9.1. A Lua plugin hands the te
 
 ## Use
 
-Opens on Yazi's first directory change at startup. Press `g H` from Yazi to reopen it. `Esc` returns to browsing without changing directory; `q` quits Yazi itself. While typing a search or path, `q` remains a normal text character.
+Opens at startup only when Yazi is launched without an explicit path. `yazi /some/path`, `yazi .`, file arguments, and multiple paths open directly in the file browser. Press `g H` from Yazi to reopen it. `Esc` returns to browsing without changing directory; `q` quits Yazi itself. While typing a search or path, `q` remains a normal text character.
 
 - `1`, `2`, `3`: bookmarks, frequent directories, recent directories.
 - `Tab`, `h`, `l`, or left/right arrows: switch panel.
@@ -17,7 +17,7 @@ Opens on Yazi's first directory change at startup. Press `g H` from Yazi to reop
 - `Home`/`End`: first/last directory; `PgUp`/`PgDn` or `Ctrl+U`/`Ctrl+D`: page.
 - `?`: expand/collapse key hints.
 
-Wide terminals show three compact panels, with more space for bookmarks and a path detail below the list. The interface redraws only on input or resize; data is loaded on opening, refresh, or bookmark edits. Press `r` to see visits from another instance. Wide terminals show three panels. Narrow terminals show the active panel; all panels remain accessible. Colors use the Noctalia palette. The dashboard temporarily occupies the terminal; Yatline and border plugins return on exit.
+Wide terminals show three compact panels, with more space for bookmarks and a path detail below the list. The interface redraws only on input or resize; data is loaded on opening, refresh, or bookmark edits. Press `r` to see visits from another instance. Wide terminals show three panels. Narrow terminals show the active panel; all panels remain accessible. Colors are read from the current generated Noctalia flavor on open and on `r` refresh. The dashboard temporarily occupies the terminal; Yatline and border plugins return on exit.
 
 ## Data
 

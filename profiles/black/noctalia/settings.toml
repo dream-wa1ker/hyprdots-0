@@ -435,23 +435,41 @@ source = "wallpaper"
 wallpaper_scheme = "m3-monochrome"
 
     [theme.templates]
-    builtin_ids = [ "alacritty", "btop", "cava", "foot", "gtk3", "gtk4", "hyprland", "kcolorscheme", "kitty", "qt" ]
+    builtin_ids = [
+        "alacritty",
+        "btop",
+        "cava",
+        "foot",
+        "gtk3",
+        "gtk4",
+        "hyprland",
+        "kcolorscheme",
+        "kitty",
+        "qt",
+    ]
     community_ids = [
         "codex",
         "opencode",
+        "spicetify",
+        "chromium-based",
         "zen-browser",
         "gimp",
         "inkscape",
         "libreoffice",
         "neovim",
+        "obsidian",
         "zed",
         "fuzzel",
         "fastfetch",
         "papirus-icons",
         "bat",
+        "eza",
         "fzf",
         "konsole",
-        "starship"
+        "lazygit",
+        "starship",
+        "tmux",
+        "yazi",
     ]
 
 [wallpaper]
@@ -562,3 +580,5 @@ capsule = true
 empty_color = "surface_container"
 label_source = "name"
 urgent_color = "tertiary"
+[widget.tray]
+hide_passive = false

@@ -35,6 +35,9 @@ return {
     },
 
     window = {
+        -- Main Spotify window: every launch belongs to the music scratchpad.
+        { match = { class = "^([Ss]potify)$" }, workspace = "special:music" },
+
         -- windows on the special workspace take half of the width
         {
             match = {

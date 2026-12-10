@@ -111,13 +111,22 @@ def integration():
             out+=read_for(fd,0.2)
         assert expected in out.decode(errors='replace'), 'Missing '+expected+': '+out.decode(errors='replace')[-5000:]
         return out
+    def stop(proc):
+        if proc.poll() is not None:
+            return
+        os.killpg(proc.pid, signal.SIGTERM)
+        try:
+            proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait(timeout=5)
     with tempfile.TemporaryDirectory(prefix='yazi-home-integration-') as temp:
         root=Path(temp); target=root/'target space'; target.mkdir()
-        env=dict(os.environ, TERM='xterm-256color', COLORTERM='truecolor', XDG_STATE_HOME=str(root/'state'))
-        def launch():
+        env=dict(os.environ, TERM='xterm-256color', COLORTERM='truecolor', XDG_STATE_HOME=str(root/'state'), PWD=str(root))
+        def launch(*entries):
             master,slave=pty.openpty()
             fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack('HHHH',32,120,0,0))
-            proc=subprocess.Popen(['yazi',str(root)],stdin=slave,stdout=slave,stderr=slave,env=env,start_new_session=True)
+            proc=subprocess.Popen(['yazi',*entries],cwd=root,stdin=slave,stdout=slave,stderr=slave,env=env,start_new_session=True)
             os.close(slave)
             return master,proc
         import termios
@@ -155,7 +164,7 @@ def integration():
             db.close()
         finally:
             if p.poll() is None:
-                p.terminate(); p.wait(timeout=5)
+                stop(p)
             os.close(m)
         # Launch again against the same state: bookmarks survive process exit.
         m,p=launch()
@@ -171,9 +180,26 @@ def integration():
             assert p.returncode == 0, 'Dashboard q did not quit Yazi cleanly'
         finally:
             if p.poll() is None:
-                p.terminate(); p.wait(timeout=5)
+                stop(p)
             os.close(m)
-    print('PASS: startup, wide/narrow layouts, bookmark persistence, path with spaces, search, Esc, g H, visit tracking, restart, and single-key q quitting Yazi.')
+        # Explicit paths must browse directly, including the current cwd and files.
+        sample = root/'sample file.txt'; sample.write_text('Yazi startup test\n')
+        for entries in [(str(root),), (str(target),), ('.',), (str(sample),), (str(root),str(target))]:
+            m,p=launch(*entries)
+            try:
+                output=until(m,'NORMAL')
+                assert 'D E W' not in output.decode(errors='replace'), ('Unexpected startup dashboard',entries)
+                # Skipping startup must not disable manually opening the dashboard.
+                os.write(m,b'gH'); until(m,'D E W')
+                os.write(m,b'\x1b'); until(m,'NORMAL')
+                os.write(m,b'q'); read_for(m,.3)
+                p.wait(timeout=15)
+                assert p.returncode==0, entries
+            finally:
+                if p.poll() is None:
+                    stop(p)
+                os.close(m)
+    print('PASS: no-argument dashboard startup; explicit directories, cwd, files and multiple paths skip startup; manual g H, bookmarks, tracking, layouts and clean exit.')
 
 if __name__ == '__main__':
     if '--integration' in sys.argv:

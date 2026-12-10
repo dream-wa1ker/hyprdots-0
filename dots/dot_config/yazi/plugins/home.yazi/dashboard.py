@@ -6,6 +6,7 @@ import os
 import sqlite3
 import sys
 import time
+import tomllib
 import unicodedata
 from pathlib import Path
 
@@ -183,9 +184,19 @@ class Dashboard:
             self.colors['selected'] = curses.A_REVERSE
             return
         curses.start_color()
-        palette = {'cyan': (135, 209, 235), 'lavender': (194, 195, 235),
-                   'text': (222, 227, 230), 'muted': (137, 155, 163),
-                   'bg': (15, 20, 22), 'panel': (35, 49, 55)}
+        config = Path(os.environ.get('XDG_CONFIG_HOME', str(Path.home() / '.config')))
+        try:
+            theme = tomllib.loads((config / 'yazi/flavors/noctalia.yazi/flavor.toml').read_text())
+            colors = {
+                'cyan': theme['mode']['normal_main']['bg'], 'lavender': theme['mode']['unset_main']['bg'],
+                'text': theme['mgr']['cwd']['fg'], 'muted': theme['mode']['normal_alt']['fg'],
+                'bg': theme['status']['progress_normal']['bg'], 'panel': theme['mode']['normal_alt']['bg'],
+            }
+            palette = {name: tuple(int(value[i:i+2], 16) for i in (1, 3, 5)) for name, value in colors.items()}
+        except (OSError, ValueError, KeyError):
+            palette = {'cyan': (255, 255, 255), 'lavender': (192, 192, 192),
+                       'text': (255, 255, 255), 'muted': (128, 128, 128),
+                       'bg': (0, 0, 0), 'panel': (0, 0, 0)}
         fallback = {'cyan': 6, 'lavender': 5, 'text': 7, 'muted': 7, 'bg': 0, 'panel': 0}
         cube = (0, 95, 135, 175, 215, 255)
         palette256 = [(16+36*r+6*g+b, (rv, gv, bv))
@@ -422,6 +433,8 @@ class Dashboard:
                 self.message = self.store.toggle(self.selected())
                 self.reload()
             elif key == 'r':
+                self.color_setup()
+                self.screen.bkgd(' ', self.colors['normal'])
                 self.reload()
                 self.message = 'Updated bookmarks and directory history'
             elif key == '?':

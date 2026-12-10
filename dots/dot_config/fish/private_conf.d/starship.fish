@@ -6,6 +6,7 @@ if status is-interactive
     end
     if test "$TERM" != linux
         starship init fish | source
+        enable_transience
     end
 
 end

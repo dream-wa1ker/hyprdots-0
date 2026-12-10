@@ -11,3 +11,7 @@ ttf-readex-pro
 ttf-rubik-vf
 ttf-twemoji
 qtengine
+
+# Used by the enabled video-wallpaper and Spotify theming integrations.
+mpvpaper
+spicetify-cli

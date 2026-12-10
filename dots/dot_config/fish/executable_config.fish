@@ -3,14 +3,7 @@ if status is-interactive
     # No greeting
     set fish_greeting
 
-    # Use starship
-    # function starship_transient_prompt_func
-    #     starship module character
-    # end
-    if test "$TERM" != linux
-        starship init fish | source
-        enable_transience
-    end
+    # Starship is initialized once by conf.d/starship.fish.
 
     # Aliases
     # kitty doesn't clear properly so we need to do this weird printing

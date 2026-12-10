@@ -9,6 +9,9 @@
 --           exactly what malware uses for persistence. Review this list now and then, and
 --           start network-facing programs (KDE Connect, file sharing) only when needed.
 
+local apps = require("hyprland.lib.apps")
+local special = require("hyprland.lib.special_workspace")
+
 return {
     startup = {
         -- Runs the active profile's post-apply.sh. Its colours are applied in Lua by
@@ -19,6 +22,16 @@ return {
     },
 
     events = {
+        -- Special-workspace routing is silent; reveal music after Spotify maps.
+        {
+            event = "window.open",
+            callback = function(win)
+                if win and win.mapped and apps.find(win.class) == apps.get("spotify")
+                    and win.workspace and win.workspace.addressable_name == "special:music" then
+                    special.show("music")
+                end
+            end,
+        },
         -- A Lua callback instead of a command:
         -- { event = "hyprland.start", callback = function() hl.exec_cmd("notify-send 'Session started'") end },
     },

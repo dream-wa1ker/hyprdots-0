@@ -1,3 +1,4 @@
 [theme.templates.user.obsidian_extra]
 input_path = "/home/rev/.config/noctalia/obsidian/obsidian.css"
 output_path = "/home/rev/Workspace/notes/obsidian/0000/.obsidian/snippets/noctalia.css"
+requires_path = "/home/rev/Workspace/notes/obsidian/0000/.obsidian"
